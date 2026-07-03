@@ -1,3 +1,8 @@
 .DS_Store
+__pycache__/
+*.pyc
 source/raw_html/
 dist/
+.superpowers/sdd/*.diff
+.superpowers/sdd/task-*-brief.md
+.superpowers/sdd/task-*-report.md

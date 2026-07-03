@@ -184,3 +184,84 @@ print(f"records_with_code_blocks={code_blocks}")'
 Created commit:
 
 - `test: verify rag builder end to end`
+
+## Controller Acceptance Update
+
+After the local implementation commit, the controller ran the live verification loop with network access and fixed one output invariant edge case.
+
+Additional commit:
+
+- `cd3da85` `fix: harden rag output invariants`
+
+Live build:
+
+```bash
+python3 scripts/build_rag.py build --force --delay 0
+```
+
+Result:
+
+- Crawl completed with `seen=32`, `downloaded=31`, `skipped=0`, `failed=1`.
+- The only failed URL was `https://how-to-fortimanager-api.readthedocs.io/en/latest/py-modindex.html`.
+- Parse completed with `records=515` and output `dist/jsonapi-rag.json`.
+
+Final verification:
+
+- `python3 -m unittest tests.test_build_rag -v`: 19 tests passed.
+- `python3 -m json.tool dist/jsonapi-rag.json >/tmp/jsonapi-rag.validated.json`: passed.
+- Crawl invariant: `30 html-like files`, `0 static assets`.
+- Parse invariant: `515 records`.
+- Code block invariant: `468 records contain fenced code blocks`.
+- Granularity invariant: `section levels=[1, 2, 3]`.
+
+Final counts:
+
+```text
+html_files=30
+rag_records=515
+hash_reference_links=515/515
+records_with_code_blocks=468
+```
+
+## Re-Review Fix Update
+
+The Task 5 reviewer found that `/en/latest/` and `/en/latest/index.html` were treated as separate crawl URLs even though both wrote to `source/raw_html/index.html`. This caused inconsistent crawl counts.
+
+Fix commit:
+
+- `74012a0` `fix: canonicalize index page crawl urls`
+
+Fix:
+
+- `normalize_page_url()` now canonicalizes `/index.html` URLs to their trailing-slash form.
+- Unit tests now assert that sitemap and link discovery collapse `index.html` to `/en/latest/`.
+
+Rerun live build:
+
+```bash
+python3 scripts/build_rag.py build --force --delay 0
+```
+
+Result:
+
+- Crawl completed with `seen=31`, `downloaded=30`, `skipped=0`, `failed=1`.
+- The only failed URL remained `https://how-to-fortimanager-api.readthedocs.io/en/latest/py-modindex.html`.
+- Parse completed with `records=515`.
+
+Rerun verification:
+
+- `python3 -m unittest tests.test_build_rag -v`: 19 tests passed.
+- `python3 -m json.tool dist/jsonapi-rag.json >/tmp/jsonapi-rag.validated.json`: passed.
+- Crawl invariant: `30 html-like files`, `0 static assets`.
+- Parse invariant: `515 records`.
+- Code block invariant: `468 records contain fenced code blocks`.
+- Granularity invariant: `section levels=[1, 2, 3]`.
+
+Final counts after canonicalization:
+
+```text
+html_files=30
+rag_records=515
+hash_reference_links=515/515
+records_with_code_blocks=468
+```

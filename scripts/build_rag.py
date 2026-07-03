@@ -81,16 +81,16 @@ def extract_main_content(soup: BeautifulSoup) -> Tag | BeautifulSoup:
         "div[role='main']",
         "div.document",
         "div.body",
-        "section",
     ):
         found = soup.select_one(selector)
         if found:
             for remove in found.select("script, style, nav, footer, aside, form, .wy-breadcrumbs, .rst-footer-buttons"):
                 remove.decompose()
             return found
-    for remove in soup.select("script, style, nav, footer, aside, form"):
+    body = soup.body or soup
+    for remove in body.select("script, style, nav, footer, aside, form, .wy-breadcrumbs, .rst-footer-buttons"):
         remove.decompose()
-    return soup
+    return body
 
 
 def normalize_text(text: str) -> str:

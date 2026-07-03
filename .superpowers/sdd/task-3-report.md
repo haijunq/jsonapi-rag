@@ -15,3 +15,14 @@ Implemented HTML-to-Markdown conversion for the RAG builder.
 - `python3 -m unittest tests.test_build_rag -v`
 
 Both commands passed.
+
+## Fix Update
+
+Addressed the review finding in `extract_main_content` by removing the `section` fallback and returning the document body after shell elements are stripped, so pages with multiple top-level sections are no longer truncated by an arbitrary first section.
+
+## Verification
+
+- `python3 -m unittest tests.test_build_rag.MarkdownConversionTests -v`
+- `python3 -m unittest tests.test_build_rag -v`
+
+Both commands passed after the fix.

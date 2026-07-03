@@ -127,6 +127,28 @@ class MarkdownConversionTests(unittest.TestCase):
         self.assertNotIn("Navigation should not appear", text)
         self.assertNotIn("Footer should not appear", text)
 
+    def test_main_content_falls_back_to_body_without_truncating_sections(self):
+        html = """
+        <!doctype html>
+        <html>
+          <body>
+            <nav>Shell nav</nav>
+            <section id="intro"><h1>Intro</h1><p>First section text.</p></section>
+            <section id="details"><h1>Details</h1><p>Second section text.</p></section>
+            <footer>Shell footer</footer>
+          </body>
+        </html>
+        """
+        soup = BeautifulSoup(html, "lxml")
+        main = extract_main_content(soup)
+        text = main.get_text(" ", strip=True)
+        self.assertIn("Intro", text)
+        self.assertIn("First section text.", text)
+        self.assertIn("Details", text)
+        self.assertIn("Second section text.", text)
+        self.assertNotIn("Shell nav", text)
+        self.assertNotIn("Shell footer", text)
+
     def test_children_to_markdown_preserves_code_and_table(self):
         html = Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8")
         soup = BeautifulSoup(html, "lxml")

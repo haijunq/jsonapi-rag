@@ -39,7 +39,7 @@ class UrlHelperTests(unittest.TestCase):
                 "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html#intro",
                 DEFAULT_BASE_URL,
             ),
-            "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
         )
         self.assertEqual(
             normalize_page_url("002_objects_management/002_objects_management.html#metadata", DEFAULT_BASE_URL),
@@ -113,7 +113,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(
             links,
             {
-                "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
                 "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html",
             },
         )
@@ -130,7 +130,7 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(
             parse_sitemap_urls(xml, DEFAULT_BASE_URL),
             {
-                "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
                 "https://how-to-fortimanager-api.readthedocs.io/en/latest/intro.html",
             },
         )

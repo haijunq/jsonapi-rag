@@ -57,7 +57,9 @@ def normalize_page_url(url: str, base_url: str) -> str | None:
     suffix = Path(parsed.path).suffix.lower()
     if suffix and suffix not in {".html", ".htm"}:
         return None
-    return defragged
+    if parsed.path.endswith("/index.html"):
+        parsed = parsed._replace(path=parsed.path[: -len("index.html")])
+    return parsed.geturl()
 
 
 def url_to_raw_path(url: str, base_url: str, raw_dir: Path) -> Path:

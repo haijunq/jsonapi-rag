@@ -1,6 +1,8 @@
 import argparse
 import contextlib
 import io
+import json
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -10,9 +12,11 @@ from scripts.build_rag import (
     children_to_markdown,
     build_parser,
     clean_heading,
+    extract_sections,
     extract_main_content,
     extract_page_links,
     is_static_asset,
+    parse_raw_html,
     parse_sitemap_urls,
     normalize_page_url,
     url_to_raw_path,
@@ -165,6 +169,72 @@ class MarkdownConversionTests(unittest.TestCase):
         self.assertIn('"method": "set"', markdown)
         self.assertIn("| Name | Description |", markdown)
         self.assertIn("#### Request fields", markdown)
+
+
+class SectionExtractionTests(unittest.TestCase):
+    def test_extract_sections_splits_on_h3_and_keeps_h4_inside_summary(self):
+        html = Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8")
+        records = extract_sections(
+            html,
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html",
+            Path("source/raw_html/002_objects_management/002_objects_management.html"),
+            "8.0.2",
+        )
+        self.assertEqual(len(records), 1)
+        record = records[0]
+        self.assertEqual(record["feature"], "jsonapi_fortimanager")
+        self.assertEqual(record["product_version"], "8.0.2")
+        self.assertEqual(record["meta"]["section_level"], 3)
+        self.assertEqual(record["meta"]["title"], "How to add metadata")
+        self.assertEqual(record["meta"]["h1"], "Objects management")
+        self.assertEqual(record["meta"]["h2"], "Objects")
+        self.assertEqual(record["meta"]["h3"], "How to add metadata")
+        self.assertEqual(record["meta"]["embed_title"], "How to add metadata. Context: Objects, Objects management.")
+        self.assertEqual(
+            record["meta"]["reference_link"],
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html#metadata",
+        )
+        self.assertIn("#### Request fields", record["summary"])
+        self.assertIn("```json", record["summary"])
+
+    def test_extract_sections_falls_back_to_h2_when_no_h3_exists(self):
+        html = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
+        records = extract_sections(
+            html,
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
+            Path("source/raw_html/index.html"),
+            "8.0.2",
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["meta"]["section_level"], 2)
+        self.assertEqual(records[0]["meta"]["title"], "Overview")
+        self.assertEqual(records[0]["meta"]["h1"], "Introduction")
+        self.assertEqual(records[0]["meta"]["h2"], "Overview")
+        self.assertEqual(
+            records[0]["meta"]["reference_link"],
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/#overview",
+        )
+        self.assertIn("## Overview", records[0]["summary"])
+
+    def test_parse_raw_html_writes_repo_relative_source_path_from_absolute_raw_dir(self):
+        fixture = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            raw_dir = Path(tmpdir) / "source" / "raw_html"
+            page_path = raw_dir / "index.html"
+            page_path.parent.mkdir(parents=True, exist_ok=True)
+            page_path.write_text(fixture, encoding="utf-8")
+            output = Path(tmpdir) / "dist" / "jsonapi-rag.json"
+
+            records = parse_raw_html(
+                raw_dir,
+                output,
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
+                "8.0.2",
+            )
+
+            written = json.loads(output.read_text(encoding="utf-8"))
+            self.assertEqual(records, written)
+            self.assertEqual(records[0]["meta"]["source_path"], "source/raw_html/index.html")
 
 
 if __name__ == "__main__":

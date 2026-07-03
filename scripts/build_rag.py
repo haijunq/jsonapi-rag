@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import time
 import xml.etree.ElementTree as ET
@@ -143,7 +144,7 @@ def node_to_markdown(node: object) -> str:
         return normalize_text(inline_text(node))
     if name == "pre":
         code = node.get_text("\n", strip=False).strip("\n")
-        return f"```\n{code}\n```"
+        return f"```json\n{code}\n```"
     if name == "blockquote":
         body = children_to_markdown(list(node.children))
         return "\n".join(f"> {line}" if line else ">" for line in body.splitlines())
@@ -166,6 +167,180 @@ def children_to_markdown(nodes: list[object]) -> str:
         if block:
             blocks.append(block)
     return "\n\n".join(blocks)
+
+
+def stable_slug(text: str) -> str:
+    slug = re.sub(r"[^a-zA-Z0-9]+", "-", clean_heading(text).lower()).strip("-")
+    return slug or "section"
+
+
+def heading_anchor(heading: Tag) -> tuple[str, bool]:
+    if heading.get("id"):
+        return str(heading["id"]), False
+    parent = heading.parent if isinstance(heading.parent, Tag) else None
+    if parent and parent.get("id"):
+        return str(parent["id"]), False
+    anchor = heading.find("a", class_=re.compile("headerlink|anchor"))
+    if anchor and anchor.get("href", "").startswith("#"):
+        return anchor["href"][1:], False
+    return stable_slug(heading.get_text(" ", strip=True)), True
+
+
+def ancestor_headings(heading: Tag) -> dict[int, str]:
+    context: dict[int, str] = {}
+    current: Tag | None = heading
+    current_level = int(heading.name[1])
+    while current:
+        previous = current.find_previous(["h1", "h2", "h3"])
+        if not previous:
+            break
+        level = int(previous.name[1])
+        if level < current_level and level not in context:
+            context[level] = clean_heading(previous.get_text(" ", strip=True))
+        current = previous
+    return context
+
+
+def page_title_from_soup(soup: BeautifulSoup, h1: str | None) -> str:
+    if h1:
+        return h1
+    if soup.title:
+        return clean_heading(soup.title.get_text(" ", strip=True).split(" - ")[0])
+    return "Untitled"
+
+
+def nodes_until_next_heading(heading: Tag, split_level: int) -> list[object]:
+    nodes: list[object] = []
+    for sibling in heading.next_siblings:
+        name = getattr(sibling, "name", None)
+        if name in {"h1", "h2", "h3"} and int(name[1]) <= split_level:
+            break
+        nodes.append(sibling)
+    return nodes
+
+
+def build_embed_title(title: str, context_values: list[str]) -> str:
+    deduped: list[str] = []
+    for value in context_values:
+        if value and value != title and value not in deduped:
+            deduped.append(value)
+    if not deduped:
+        return f"{title}."
+    return f"{title}. Context: {', '.join(deduped)}."
+
+
+def reference_link(page_url: str, anchor: str) -> str:
+    return f"{page_url}#{anchor}"
+
+
+def repo_relative_source_path(source_path: Path) -> Path:
+    parts = source_path.parts
+    try:
+        index = parts.index("source")
+    except ValueError:
+        return Path(source_path.name)
+    return Path(*parts[index:])
+
+
+def source_path_to_page_url(source_path: Path, raw_dir: Path, base_url: str) -> str:
+    relative = source_path.relative_to(raw_dir).as_posix()
+    if relative == "index.html":
+        return base_url
+    return urljoin(base_url, relative)
+
+
+def extract_sections(html: str, page_url: str, source_path: Path, product_version: str) -> list[dict[str, object]]:
+    soup = BeautifulSoup(html, "lxml")
+    main = extract_main_content(soup)
+    headings = list(main.find_all(["h1", "h2", "h3"]))
+    split_level = 0
+    for candidate in (3, 2, 1):
+        if any(heading.name == f"h{candidate}" for heading in headings):
+            split_level = candidate
+            break
+
+    path_part = urlparse(page_url).path.removeprefix("/en/latest/").lstrip("/") or "index.html"
+    source_path_text = source_path.as_posix()
+
+    if not split_level:
+        markdown = children_to_markdown(list(main.children))
+        if not markdown.strip():
+            return []
+        title = page_title_from_soup(soup, None)
+        anchor = stable_slug(title)
+        return [{
+            "title": f"{path_part}#{anchor}",
+            "summary": f"# {title}\n\n{markdown}".strip(),
+            "feature": "jsonapi_fortimanager",
+            "product_version": product_version,
+            "meta": {
+                "reference_link": reference_link(page_url, anchor),
+                "title": title,
+                "page_title": title,
+                "section_level": 1,
+                "embed_title": f"{title}.",
+                "source_path": source_path_text,
+                "generated_anchor": True,
+            },
+        }]
+
+    records: list[dict[str, object]] = []
+    split_headings = [heading for heading in headings if heading.name == f"h{split_level}"]
+    for heading in split_headings:
+        title = clean_heading(heading.get_text(" ", strip=True))
+        anchor, generated = heading_anchor(heading)
+        context = ancestor_headings(heading)
+        h1 = context.get(1) if split_level > 1 else title
+        h2 = context.get(2) if split_level > 2 else (title if split_level == 2 else None)
+        h3 = title if split_level == 3 else None
+        page_title = page_title_from_soup(soup, h1)
+        context_values = [value for value in (h2, h1) if value]
+        body = children_to_markdown(nodes_until_next_heading(heading, split_level))
+        heading_prefix = "#" * split_level
+        summary = f"{heading_prefix} {title}"
+        if body:
+            summary += f"\n\n{body}"
+        meta: dict[str, object] = {
+            "reference_link": reference_link(page_url, anchor),
+            "title": title,
+            "page_title": page_title,
+            "section_level": split_level,
+            "embed_title": build_embed_title(title, context_values),
+            "source_path": source_path_text,
+        }
+        if h1:
+            meta["h1"] = h1
+        if h2:
+            meta["h2"] = h2
+        if h3:
+            meta["h3"] = h3
+        if generated:
+            meta["generated_anchor"] = True
+        records.append({
+            "title": f"{path_part}#{anchor}",
+            "summary": summary,
+            "feature": "jsonapi_fortimanager",
+            "product_version": product_version,
+            "meta": meta,
+        })
+    return records
+
+
+def parse_raw_html(raw_dir: Path, output: Path, base_url: str, product_version: str) -> list[dict[str, object]]:
+    records: list[dict[str, object]] = []
+    for path in sorted(raw_dir.rglob("*")):
+        if not path.is_file() or path.suffix.lower() not in {"", ".html", ".htm"}:
+            continue
+        html = path.read_text(encoding="utf-8", errors="ignore")
+        page_url = source_path_to_page_url(path, raw_dir, base_url)
+        source_path = repo_relative_source_path(path)
+        records.extend(extract_sections(html, page_url, source_path, product_version))
+    if not records:
+        raise RuntimeError(f"no RAG records produced from {raw_dir}")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(json.dumps(records, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    print(f"parse complete: records={len(records)} output={output}")
+    return records
 
 
 def extract_page_links(html: str, current_url: str, base_url: str) -> set[str]:
@@ -282,7 +457,7 @@ def main(argv: list[str] | None = None) -> int:
         crawl_pages(args.base_url, Path(args.raw_dir), args.force, args.delay, args.timeout)
         return 0
     if args.command == "parse":
-        print("parse is not implemented yet")
+        parse_raw_html(Path(args.raw_dir), Path(args.output), args.base_url, args.product_version)
         return 0
     if args.command == "build":
         print("build is not implemented yet")

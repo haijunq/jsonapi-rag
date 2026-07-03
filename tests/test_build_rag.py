@@ -8,7 +8,9 @@ from scripts.build_rag import (
     DEFAULT_BASE_URL,
     build_parser,
     clean_heading,
+    extract_page_links,
     is_static_asset,
+    parse_sitemap_urls,
     normalize_page_url,
     url_to_raw_path,
 )
@@ -72,6 +74,44 @@ class CliTests(unittest.TestCase):
         parser = build_parser()
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parser.parse_args(["unknown"])
+
+
+class DiscoveryTests(unittest.TestCase):
+    def test_extract_page_links_keeps_only_valid_html_pages(self):
+        html = """
+        <html><body>
+          <a href="index.html#top">Index</a>
+          <a href="002_objects_management/002_objects_management.html#metadata">Metadata</a>
+          <a href="_static/theme.css">CSS</a>
+          <a href="https://example.com/outside.html">External</a>
+          <a href="../stable/index.html">Stable</a>
+        </body></html>
+        """
+        links = extract_page_links(html, DEFAULT_BASE_URL, DEFAULT_BASE_URL)
+        self.assertEqual(
+            links,
+            {
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html",
+            },
+        )
+
+    def test_parse_sitemap_urls_filters_to_latest_html(self):
+        xml = """<?xml version="1.0" encoding="UTF-8"?>
+        <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+          <url><loc>https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html</loc></url>
+          <url><loc>https://how-to-fortimanager-api.readthedocs.io/en/latest/intro.html#x</loc></url>
+          <url><loc>https://how-to-fortimanager-api.readthedocs.io/en/stable/index.html</loc></url>
+          <url><loc>https://example.com/outside.html</loc></url>
+        </urlset>
+        """
+        self.assertEqual(
+            parse_sitemap_urls(xml, DEFAULT_BASE_URL),
+            {
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+                "https://how-to-fortimanager-api.readthedocs.io/en/latest/intro.html",
+            },
+        )
 
 
 if __name__ == "__main__":

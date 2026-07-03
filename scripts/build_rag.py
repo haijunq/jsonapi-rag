@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import re
 import time
@@ -188,6 +189,11 @@ def infer_code_language(pre: Tag) -> str | None:
             match = re.search(r"(?:language|highlight)-([a-z0-9_+-]+)$", class_name, re.IGNORECASE)
             if match:
                 return match.group(1).lower()
+    code = pre.get_text("\n", strip=False).strip()
+    if code:
+        with contextlib.suppress(json.JSONDecodeError):
+            json.loads(code)
+            return "json"
     return None
 
 
@@ -490,7 +496,8 @@ def main(argv: list[str] | None = None) -> int:
         parse_raw_html(Path(args.raw_dir), Path(args.output), args.base_url, args.product_version)
         return 0
     if args.command == "build":
-        print("build is not implemented yet")
+        crawl_pages(args.base_url, Path(args.raw_dir), args.force, args.delay, args.timeout)
+        parse_raw_html(Path(args.raw_dir), Path(args.output), args.base_url, args.product_version)
         return 0
     parser.error(f"unknown command: {args.command}")
     return 2

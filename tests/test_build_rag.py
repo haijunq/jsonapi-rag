@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from bs4 import BeautifulSoup
 from scripts.build_rag import (
@@ -16,6 +17,7 @@ from scripts.build_rag import (
     extract_main_content,
     extract_page_links,
     is_static_asset,
+    main,
     parse_raw_html,
     parse_sitemap_urls,
     normalize_page_url,
@@ -81,6 +83,19 @@ class CliTests(unittest.TestCase):
         parser = build_parser()
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
             parser.parse_args(["unknown"])
+
+    def test_build_runs_crawl_then_parse_with_cli_arguments(self):
+        with patch("scripts.build_rag.crawl_pages") as crawl_pages, patch("scripts.build_rag.parse_raw_html") as parse_raw_html:
+            status = main(["build", "--force", "--delay", "0.0", "--timeout", "3"])
+
+        self.assertEqual(status, 0)
+        crawl_pages.assert_called_once_with(DEFAULT_BASE_URL, Path("source/raw_html"), True, 0.0, 3.0)
+        parse_raw_html.assert_called_once_with(
+            Path("source/raw_html"),
+            Path("dist/jsonapi-rag.json"),
+            DEFAULT_BASE_URL,
+            "8.0.2",
+        )
 
 
 class DiscoveryTests(unittest.TestCase):
@@ -201,8 +216,7 @@ class SectionExtractionTests(unittest.TestCase):
             "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html#metadata",
         )
         self.assertIn("#### Request fields", record["summary"])
-        self.assertIn("```", record["summary"])
-        self.assertNotIn("```json", record["summary"])
+        self.assertIn("```json", record["summary"])
 
     def test_extract_sections_falls_back_to_h2_when_no_h3_exists(self):
         html = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
@@ -256,6 +270,30 @@ class SectionExtractionTests(unittest.TestCase):
             written = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(records, written)
             self.assertEqual(records[0]["meta"]["source_path"], "source/raw_html/index.html")
+
+
+class ParseRawHtmlIntegrationTests(unittest.TestCase):
+    def test_parse_raw_html_writes_json_array_with_required_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_dir = root / "source" / "raw_html"
+            output = root / "dist" / "jsonapi-rag.json"
+            nested = raw_dir / "002_objects_management"
+            nested.mkdir(parents=True)
+            (nested / "002_objects_management.html").write_text(
+                Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            records = parse_raw_html(raw_dir, output, DEFAULT_BASE_URL, "8.0.2")
+            self.assertEqual(len(records), 1)
+            data = json.loads(output.read_text(encoding="utf-8"))
+            self.assertIsInstance(data, list)
+            item = data[0]
+            self.assertIn("#metadata", item["meta"]["reference_link"])
+            self.assertEqual(item["feature"], "jsonapi_fortimanager")
+            self.assertEqual(item["product_version"], "8.0.2")
+            self.assertNotRegex(item["meta"]["embed_title"], r"^\s*\d+(?:\.\d+)*")
+            self.assertIn("```json", item["summary"])
 
 
 if __name__ == "__main__":

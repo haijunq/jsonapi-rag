@@ -26,6 +26,8 @@
 - Do not output `embed_titles`; output `meta.embed_title`.
 - Clean numeric heading prefixes from `meta.title`, `meta.h1`, `meta.h2`, `meta.h3`, and `meta.embed_title`.
 - Preserve code examples as fenced code blocks in `summary`.
+- `meta.source_path` must be the repository-relative raw HTML path, for example `source/raw_html/index.html`, even when parsing from an absolute or temporary raw directory.
+- Reference links for the documentation root must preserve the `/en/latest/` trailing slash before the hash, for example `https://how-to-fortimanager-api.readthedocs.io/en/latest/#overview`.
 
 ---
 

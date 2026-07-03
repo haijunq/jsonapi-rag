@@ -111,3 +111,28 @@ Result: 14 tests passed.
 ## Commit
 
 Commit attempted after implementation and verification. See final task status for whether sandbox permissions allowed it.
+
+## Review Fixes
+
+- `extract_sections` now normalizes `source_path` internally to repository-relative form before writing `meta.source_path`, so direct callers receive `source/raw_html/...` even when passing an absolute path.
+- Root-page `reference_link` values now canonicalize `/en/latest/index.html` to `/en/latest/` before appending the fragment.
+- `<pre>` blocks now keep plain fenced code by default and only add a language when it can be inferred safely from existing HTML classes such as `language-json` or `highlight-json`.
+- Added direct regressions for:
+  - absolute `source_path` plus root `page_url` passed directly to `extract_sections`
+  - untyped `<pre>` markdown conversion
+
+## Review Fix Verification
+
+Ran:
+
+```bash
+python3 -m unittest tests.test_build_rag.SectionExtractionTests -v
+python3 -m unittest tests.test_build_rag.MarkdownConversionTests -v
+python3 -m unittest tests.test_build_rag -v
+```
+
+Results:
+
+- `SectionExtractionTests`: 4 tests passed
+- `MarkdownConversionTests`: 4 tests passed
+- `tests.test_build_rag`: 16 tests passed

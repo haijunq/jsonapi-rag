@@ -144,7 +144,9 @@ def node_to_markdown(node: object) -> str:
         return normalize_text(inline_text(node))
     if name == "pre":
         code = node.get_text("\n", strip=False).strip("\n")
-        return f"```json\n{code}\n```"
+        language = infer_code_language(node)
+        fence = f"```{language}" if language else "```"
+        return f"{fence}\n{code}\n```"
     if name == "blockquote":
         body = children_to_markdown(list(node.children))
         return "\n".join(f"> {line}" if line else ">" for line in body.splitlines())
@@ -167,6 +169,26 @@ def children_to_markdown(nodes: list[object]) -> str:
         if block:
             blocks.append(block)
     return "\n\n".join(blocks)
+
+
+def infer_code_language(pre: Tag) -> str | None:
+    candidates: list[Tag] = [pre]
+    code_child = pre.find("code")
+    if isinstance(code_child, Tag):
+        candidates.append(code_child)
+    parent = pre.parent if isinstance(pre.parent, Tag) else None
+    if parent:
+        candidates.append(parent)
+        grandparent = parent.parent if isinstance(parent.parent, Tag) else None
+        if grandparent:
+            candidates.append(grandparent)
+
+    for candidate in candidates:
+        for class_name in candidate.get("class", []):
+            match = re.search(r"(?:language|highlight)-([a-z0-9_+-]+)$", class_name, re.IGNORECASE)
+            if match:
+                return match.group(1).lower()
+    return None
 
 
 def stable_slug(text: str) -> str:
@@ -230,7 +252,15 @@ def build_embed_title(title: str, context_values: list[str]) -> str:
 
 
 def reference_link(page_url: str, anchor: str) -> str:
-    return f"{page_url}#{anchor}"
+    return f"{canonical_page_url(page_url)}#{anchor}"
+
+
+def canonical_page_url(page_url: str) -> str:
+    parsed = urlparse(page_url)
+    if parsed.path.endswith("/index.html"):
+        path = parsed.path[: -len("index.html")]
+        parsed = parsed._replace(path=path)
+    return parsed.geturl()
 
 
 def repo_relative_source_path(source_path: Path) -> Path:
@@ -259,8 +289,8 @@ def extract_sections(html: str, page_url: str, source_path: Path, product_versio
             split_level = candidate
             break
 
+    source_path_text = repo_relative_source_path(source_path).as_posix()
     path_part = urlparse(page_url).path.removeprefix("/en/latest/").lstrip("/") or "index.html"
-    source_path_text = source_path.as_posix()
 
     if not split_level:
         markdown = children_to_markdown(list(main.children))

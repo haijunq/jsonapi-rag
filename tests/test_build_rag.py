@@ -170,6 +170,12 @@ class MarkdownConversionTests(unittest.TestCase):
         self.assertIn("| Name | Description |", markdown)
         self.assertIn("#### Request fields", markdown)
 
+    def test_children_to_markdown_leaves_pre_without_language_untyped(self):
+        soup = BeautifulSoup("<div><pre>not json</pre></div>", "lxml")
+        markdown = children_to_markdown(list(soup.div.children))
+        self.assertIn("```\nnot json\n```", markdown)
+        self.assertNotIn("```json", markdown)
+
 
 class SectionExtractionTests(unittest.TestCase):
     def test_extract_sections_splits_on_h3_and_keeps_h4_inside_summary(self):
@@ -195,13 +201,14 @@ class SectionExtractionTests(unittest.TestCase):
             "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html#metadata",
         )
         self.assertIn("#### Request fields", record["summary"])
-        self.assertIn("```json", record["summary"])
+        self.assertIn("```", record["summary"])
+        self.assertNotIn("```json", record["summary"])
 
     def test_extract_sections_falls_back_to_h2_when_no_h3_exists(self):
         html = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
         records = extract_sections(
             html,
-            "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
             Path("source/raw_html/index.html"),
             "8.0.2",
         )
@@ -215,6 +222,20 @@ class SectionExtractionTests(unittest.TestCase):
             "https://how-to-fortimanager-api.readthedocs.io/en/latest/#overview",
         )
         self.assertIn("## Overview", records[0]["summary"])
+
+    def test_extract_sections_normalizes_absolute_source_path_and_root_reference_link(self):
+        html = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
+        records = extract_sections(
+            html,
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/index.html",
+            Path("/tmp/task-4/source/raw_html/index.html"),
+            "8.0.2",
+        )
+        self.assertEqual(records[0]["meta"]["source_path"], "source/raw_html/index.html")
+        self.assertEqual(
+            records[0]["meta"]["reference_link"],
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/#overview",
+        )
 
     def test_parse_raw_html_writes_repo_relative_source_path_from_absolute_raw_dir(self):
         fixture = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")

@@ -59,6 +59,7 @@ def normalize_page_url(url: str, base_url: str) -> str | None:
         return None
     if parsed.path.endswith("/index.html"):
         parsed = parsed._replace(path=parsed.path[: -len("index.html")])
+    parsed = parsed._replace(query="")
     return parsed.geturl()
 
 
@@ -381,7 +382,11 @@ def parse_raw_html(raw_dir: Path, output: Path, base_url: str, product_version: 
     for path in sorted(raw_dir.rglob("*")):
         if not path.is_file() or path.suffix.lower() not in {"", ".html", ".htm"}:
             continue
-        html = path.read_text(encoding="utf-8", errors="ignore")
+        try:
+            html = path.read_text(encoding="utf-8", errors="ignore")
+        except OSError as exc:
+            print(f"warning: skipping unreadable HTML file {path}: {exc}")
+            continue
         page_url = source_path_to_page_url(path, raw_dir, base_url)
         source_path = repo_relative_source_path(path)
         records.extend(extract_sections(html, page_url, source_path, product_version))

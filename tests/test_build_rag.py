@@ -45,6 +45,10 @@ class UrlHelperTests(unittest.TestCase):
             normalize_page_url("002_objects_management/002_objects_management.html#metadata", DEFAULT_BASE_URL),
             "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/002_objects_management.html",
         )
+        self.assertEqual(
+            normalize_page_url("index.html?utm_source=test#intro", DEFAULT_BASE_URL),
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
+        )
         self.assertIsNone(normalize_page_url("https://example.com/en/latest/index.html", DEFAULT_BASE_URL))
         self.assertIsNone(normalize_page_url("https://how-to-fortimanager-api.readthedocs.io/en/stable/index.html", DEFAULT_BASE_URL))
         self.assertIsNone(normalize_page_url("https://how-to-fortimanager-api.readthedocs.io/en/latest/_static/theme.css", DEFAULT_BASE_URL))
@@ -322,6 +326,31 @@ class ParseRawHtmlIntegrationTests(unittest.TestCase):
             self.assertEqual(item["product_version"], "8.0.2")
             self.assertNotRegex(item["meta"]["embed_title"], r"^\s*\d+(?:\.\d+)*")
             self.assertIn("```json", item["summary"])
+
+    def test_parse_raw_html_warns_and_skips_unreadable_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw_dir = root / "source" / "raw_html"
+            output = root / "dist" / "jsonapi-rag.json"
+            nested = raw_dir / "002_objects_management"
+            nested.mkdir(parents=True)
+            valid = nested / "002_objects_management.html"
+            broken = raw_dir / "broken.html"
+            valid.write_text(Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8"), encoding="utf-8")
+            broken.write_text("<html></html>", encoding="utf-8")
+
+            original_read_text = Path.read_text
+
+            def read_text_with_error(path, *args, **kwargs):
+                if Path(path) == broken:
+                    raise OSError("permission denied")
+                return original_read_text(path, *args, **kwargs)
+
+            with patch("pathlib.Path.read_text", read_text_with_error), contextlib.redirect_stdout(io.StringIO()) as stdout:
+                records = parse_raw_html(raw_dir, output, DEFAULT_BASE_URL, "8.0.2")
+
+            self.assertEqual(len(records), 1)
+            self.assertIn("warning: skipping unreadable HTML file", stdout.getvalue())
 
 
 if __name__ == "__main__":

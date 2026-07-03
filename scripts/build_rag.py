@@ -73,7 +73,10 @@ def url_to_raw_path(url: str, base_url: str, raw_dir: Path) -> Path:
 
 def clean_heading(text: str) -> str:
     compact = " ".join(text.split())
-    return re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", compact).strip()
+    cleaned = re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", compact).strip()
+    if cleaned.lower() in {"<no title>", "no title"}:
+        return ""
+    return cleaned
 
 
 def extract_main_content(soup: BeautifulSoup) -> Tag | BeautifulSoup:
@@ -140,7 +143,10 @@ def node_to_markdown(node: object) -> str:
         return ""
     if name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
         level = int(name[1])
-        return f"{'#' * level} {clean_heading(node.get_text(' ', strip=True))}"
+        title = clean_heading(node.get_text(" ", strip=True))
+        if not title:
+            return ""
+        return f"{'#' * level} {title}"
     if name == "p":
         return normalize_text(inline_text(node))
     if name == "pre":
@@ -233,7 +239,9 @@ def page_title_from_soup(soup: BeautifulSoup, h1: str | None) -> str:
     if h1:
         return h1
     if soup.title:
-        return clean_heading(soup.title.get_text(" ", strip=True).split(" - ")[0])
+        title = clean_heading(soup.title.get_text(" ", strip=True).split(" - ")[0])
+        if title:
+            return title
     return "Untitled"
 
 
@@ -288,7 +296,11 @@ def source_path_to_page_url(source_path: Path, raw_dir: Path, base_url: str) -> 
 def extract_sections(html: str, page_url: str, source_path: Path, product_version: str) -> list[dict[str, object]]:
     soup = BeautifulSoup(html, "lxml")
     main = extract_main_content(soup)
-    headings = list(main.find_all(["h1", "h2", "h3"]))
+    headings = [
+        heading
+        for heading in main.find_all(["h1", "h2", "h3"])
+        if clean_heading(heading.get_text(" ", strip=True))
+    ]
     split_level = 0
     for candidate in (3, 2, 1):
         if any(heading.name == f"h{candidate}" for heading in headings):

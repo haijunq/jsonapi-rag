@@ -251,6 +251,32 @@ class SectionExtractionTests(unittest.TestCase):
             "https://how-to-fortimanager-api.readthedocs.io/en/latest/#overview",
         )
 
+    def test_extract_sections_does_not_emit_blank_heading_metadata(self):
+        html = """
+        <!doctype html>
+        <html>
+          <head><title>&lt;no title&gt; - FortiManager API</title></head>
+          <body>
+            <div role="main" class="document">
+              <section id="jb-print-docs-body">
+                <h1><no title></h1>
+                <p>Table of contents</p>
+              </section>
+            </div>
+          </body>
+        </html>
+        """
+        records = extract_sections(
+            html,
+            "https://how-to-fortimanager-api.readthedocs.io/en/latest/002_objects_management/index.html",
+            Path("source/raw_html/002_objects_management/index.html"),
+            "8.0.2",
+        )
+        self.assertEqual(len(records), 1)
+        self.assertEqual(records[0]["meta"]["title"], "Untitled")
+        self.assertEqual(records[0]["meta"]["embed_title"], "Untitled.")
+        self.assertNotIn("# \n", records[0]["summary"])
+
     def test_parse_raw_html_writes_repo_relative_source_path_from_absolute_raw_dir(self):
         fixture = Path("tests/fixtures/no_h3_page.html").read_text(encoding="utf-8")
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -260,12 +286,13 @@ class SectionExtractionTests(unittest.TestCase):
             page_path.write_text(fixture, encoding="utf-8")
             output = Path(tmpdir) / "dist" / "jsonapi-rag.json"
 
-            records = parse_raw_html(
-                raw_dir,
-                output,
-                "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
-                "8.0.2",
-            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                records = parse_raw_html(
+                    raw_dir,
+                    output,
+                    "https://how-to-fortimanager-api.readthedocs.io/en/latest/",
+                    "8.0.2",
+                )
 
             written = json.loads(output.read_text(encoding="utf-8"))
             self.assertEqual(records, written)
@@ -284,7 +311,8 @@ class ParseRawHtmlIntegrationTests(unittest.TestCase):
                 Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8"),
                 encoding="utf-8",
             )
-            records = parse_raw_html(raw_dir, output, DEFAULT_BASE_URL, "8.0.2")
+            with contextlib.redirect_stdout(io.StringIO()):
+                records = parse_raw_html(raw_dir, output, DEFAULT_BASE_URL, "8.0.2")
             self.assertEqual(len(records), 1)
             data = json.loads(output.read_text(encoding="utf-8"))
             self.assertIsInstance(data, list)

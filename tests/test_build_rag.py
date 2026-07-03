@@ -4,10 +4,13 @@ import io
 import unittest
 from pathlib import Path
 
+from bs4 import BeautifulSoup
 from scripts.build_rag import (
     DEFAULT_BASE_URL,
+    children_to_markdown,
     build_parser,
     clean_heading,
+    extract_main_content,
     extract_page_links,
     is_static_asset,
     parse_sitemap_urls,
@@ -112,6 +115,34 @@ class DiscoveryTests(unittest.TestCase):
                 "https://how-to-fortimanager-api.readthedocs.io/en/latest/intro.html",
             },
         )
+
+
+class MarkdownConversionTests(unittest.TestCase):
+    def test_main_content_excludes_navigation_shell(self):
+        html = Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8")
+        soup = BeautifulSoup(html, "lxml")
+        main = extract_main_content(soup)
+        text = main.get_text(" ", strip=True)
+        self.assertIn("How to add metadata", text)
+        self.assertNotIn("Navigation should not appear", text)
+        self.assertNotIn("Footer should not appear", text)
+
+    def test_children_to_markdown_preserves_code_and_table(self):
+        html = Path("tests/fixtures/sample_page.html").read_text(encoding="utf-8")
+        soup = BeautifulSoup(html, "lxml")
+        h3 = soup.find("h3")
+        nodes = []
+        for sibling in h3.next_siblings:
+            if getattr(sibling, "name", None) == "h3":
+                break
+            nodes.append(sibling)
+        markdown = children_to_markdown(nodes)
+        self.assertIn("Use `set` to add metadata.", markdown)
+        self.assertIn("- Open an object database.", markdown)
+        self.assertIn("```", markdown)
+        self.assertIn('"method": "set"', markdown)
+        self.assertIn("| Name | Description |", markdown)
+        self.assertIn("#### Request fields", markdown)
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@ from pathlib import Path
 from urllib.parse import urldefrag, urljoin, urlparse
 
 import requests
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, NavigableString, Tag
 
 
 DEFAULT_BASE_URL = "https://how-to-fortimanager-api.readthedocs.io/en/latest/"
@@ -72,6 +72,100 @@ def url_to_raw_path(url: str, base_url: str, raw_dir: Path) -> Path:
 def clean_heading(text: str) -> str:
     compact = " ".join(text.split())
     return re.sub(r"^\d+(?:\.\d+)*\.?\s+", "", compact).strip()
+
+
+def extract_main_content(soup: BeautifulSoup) -> Tag | BeautifulSoup:
+    for selector in (
+        "main",
+        "article",
+        "div[role='main']",
+        "div.document",
+        "div.body",
+        "section",
+    ):
+        found = soup.select_one(selector)
+        if found:
+            for remove in found.select("script, style, nav, footer, aside, form, .wy-breadcrumbs, .rst-footer-buttons"):
+                remove.decompose()
+            return found
+    for remove in soup.select("script, style, nav, footer, aside, form"):
+        remove.decompose()
+    return soup
+
+
+def normalize_text(text: str) -> str:
+    return re.sub(r"[ \t\r\f\v]+", " ", text).strip()
+
+
+def inline_text(node: object) -> str:
+    if isinstance(node, NavigableString):
+        return str(node)
+    if not isinstance(node, Tag):
+        return ""
+    if node.name == "code":
+        return f"`{node.get_text('', strip=False).strip()}`"
+    return "".join(inline_text(child) for child in node.children)
+
+
+def table_to_markdown(table: Tag) -> str:
+    rows: list[list[str]] = []
+    for tr in table.find_all("tr"):
+        cells = [normalize_text(cell.get_text(" ", strip=True)) for cell in tr.find_all(["th", "td"])]
+        if cells:
+            rows.append(cells)
+    if not rows:
+        return ""
+    width = max(len(row) for row in rows)
+    padded = [row + [""] * (width - len(row)) for row in rows]
+    header = padded[0]
+    lines = [
+        "| " + " | ".join(header) + " |",
+        "| " + " | ".join(["---"] * width) + " |",
+    ]
+    for row in padded[1:]:
+        lines.append("| " + " | ".join(row) + " |")
+    return "\n".join(lines)
+
+
+def node_to_markdown(node: object) -> str:
+    if isinstance(node, NavigableString):
+        return normalize_text(str(node))
+    if not isinstance(node, Tag):
+        return ""
+
+    name = node.name or ""
+    if name in {"script", "style", "nav", "footer", "aside", "form"}:
+        return ""
+    if name in {"h1", "h2", "h3", "h4", "h5", "h6"}:
+        level = int(name[1])
+        return f"{'#' * level} {clean_heading(node.get_text(' ', strip=True))}"
+    if name == "p":
+        return normalize_text(inline_text(node))
+    if name == "pre":
+        code = node.get_text("\n", strip=False).strip("\n")
+        return f"```\n{code}\n```"
+    if name == "blockquote":
+        body = children_to_markdown(list(node.children))
+        return "\n".join(f"> {line}" if line else ">" for line in body.splitlines())
+    if name in {"ul", "ol"}:
+        ordered = name == "ol"
+        lines: list[str] = []
+        for index, li in enumerate(node.find_all("li", recursive=False), start=1):
+            marker = f"{index}." if ordered else "-"
+            lines.append(f"{marker} {normalize_text(inline_text(li))}")
+        return "\n".join(lines)
+    if name == "table":
+        return table_to_markdown(node)
+    return children_to_markdown(list(node.children))
+
+
+def children_to_markdown(nodes: list[object]) -> str:
+    blocks: list[str] = []
+    for node in nodes:
+        block = node_to_markdown(node).strip()
+        if block:
+            blocks.append(block)
+    return "\n\n".join(blocks)
 
 
 def extract_page_links(html: str, current_url: str, base_url: str) -> set[str]:

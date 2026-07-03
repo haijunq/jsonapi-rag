@@ -1,0 +1,35 @@
+<!doctype html>
+<html>
+<head><title>Objects management - FortiManager API</title></head>
+<body>
+  <nav>Navigation should not appear</nav>
+  <div role="main" class="document">
+    <section id="objects-management">
+      <h1>3. Objects management</h1>
+      <section id="objects">
+        <h2>3.1. Objects</h2>
+        <section id="metadata">
+          <h3>3.1.1. How to add metadata</h3>
+          <p>Use <code>set</code> to add metadata.</p>
+          <ul>
+            <li>Open an object database.</li>
+            <li>Send a JSON RPC request.</li>
+          </ul>
+          <pre>{
+  "method": "set",
+  "params": [
+    {"url": "/pm/config/adom/root/obj/firewall/address"}
+  ]
+}</pre>
+          <h4>Request fields</h4>
+          <table>
+            <tr><th>Name</th><th>Description</th></tr>
+            <tr><td>method</td><td>JSON RPC method</td></tr>
+          </table>
+        </section>
+      </section>
+    </section>
+  </div>
+  <footer>Footer should not appear</footer>
+</body>
+</html>
